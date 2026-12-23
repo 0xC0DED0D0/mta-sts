@@ -49,8 +49,8 @@ Other responses:
 
 | Variable | Allowed values | Example |
 | --- | --- | --- |
-| [`APEX_DOMAINS`](#apex_domains) | Comma-separated primary domains. Entries are trimmed, empty entries are ignored, names are lower-cased, and one trailing dot is stripped. Each name must be a host name with at least two labels: letters, digits and hyphens, no leading or trailing hyphen in a label, labels at most 63 characters, total at most 253. Internationalized domains must be in A-label (`xn--`) form. No wildcards. | `example.com,example.co.uk` |
-| `APEX_MX` | Comma-separated MX patterns as in RFC 8461: a host name, optionally with `*.` as the entire left-most label. ASCII letters, digits and hyphens only, with the same length limits as `APEX_DOMAINS`. Spaces around entries and empty entries are ignored. One trailing dot is stripped; otherwise the entry is emitted as written, including case. Required unless the matching mode is `none`. | `mail.protonmail.ch,mailsec.protonmail.ch` |
+| [`APEX_DOMAINS`](#apex_domains) | Comma-separated primary domains.<br>Entries are trimmed, empty entries are ignored, names are lower-cased, and one trailing dot is stripped.<br>Each name must be a host name with at least two labels: letters, digits and hyphens, no leading or trailing hyphen in a label, labels at most 63 characters, total at most 253.<br>Internationalized domains must be in A-label (`xn--`) form. No wildcards. | `example.com,example.co.uk` |
+| `APEX_MX` | Comma-separated MX patterns as in RFC 8461: a host name, optionally with `*.` as the entire left-most label.<br>ASCII letters, digits and hyphens only, with the same length limits as `APEX_DOMAINS`.<br>Spaces around entries and empty entries are ignored. One trailing dot is stripped; otherwise the entry is emitted as written, including case.<br>Required unless the matching mode is `none`. | `mail.protonmail.ch,mailsec.protonmail.ch` |
 | `APEX_MODE` | `testing`, `enforce` or `none` (case-insensitive) | `enforce` |
 | `APEX_MAX_AGE` | Whole number of seconds from `0` to `31557600` inclusive, at most 10 digits. RFC 8461 allows a non-negative integer with maximum `31557600` (about one year). | `604800` |
 | `SUBDOMAIN_MX` | Same as `APEX_MX` | `mx1.simplelogin.co,mx2.simplelogin.co` |
@@ -63,7 +63,9 @@ The `mx` entries must match the host names in the domain's MX records, otherwise
 
 The Worker has two policies: `APEX_*` for a primary e-mail domain, and `SUBDOMAIN_*` for alias subdomains that use another mail provider. It has to know which policy a request host should get.
 
-A host name alone does not show where the primary domain starts. `example.com` and `example.co.uk` are both primary domains, but they have a different number of labels, and `alias.example.com` has as many labels as `example.co.uk`. Cloudflare does not tell the Worker which zone a request belongs to. The list is a variable, rather than the Public Suffix List, so there is no dependency to keep updated, and you already know your own domains.
+A host name alone does not show where the primary domain starts. `example.com` and `example.co.uk` are both primary domains, but they have a different number of labels. `alias.example.com` has as many labels as `example.co.uk`.
+
+Cloudflare does not tell the Worker which zone a request belongs to. The list is a variable, rather than the Public Suffix List, so there is no dependency to keep updated, and you already know your own domains.
 
 The Worker removes `mta-sts.` from the request host and compares the rest with the list. With `APEX_DOMAINS=example.com,example.co.uk`:
 
@@ -75,7 +77,11 @@ The Worker removes `mta-sts.` from the request host and compares the rest with t
 | `mta-sts.alias.example.co.uk` | `SUBDOMAIN_*` | below listed `example.co.uk` |
 | `mta-sts.example.net` | `404` | `example.net` is not listed, and is not below a listed domain |
 
-Enter one value if the Cloudflare account has one primary domain. If several primary domains share the same Worker, separate them with commas. Enter `example.com`, not `mta-sts.example.com`, `https://example.com` or `*.example.com`. Do not list alias subdomains: they are recognized automatically, and listing one gives it the `APEX_*` policy.
+Enter one value if the Cloudflare account has one primary domain. If several primary domains share the same Worker, separate them with commas.
+
+Enter `example.com`, not `mta-sts.example.com`, `https://example.com` or `*.example.com`.
+
+Do not list alias subdomains: they are recognized automatically, and listing one gives it the `APEX_*` policy.
 
 All listed domains share the one `APEX_*` policy, so they must use the same mail provider. Otherwise use separate deployments.
 
@@ -88,8 +94,8 @@ These steps assume the domain's DNS is on Cloudflare.
 1. **Create the Worker.** Use the Deploy to Cloudflare button at the top, deploy this repository with `npx wrangler deploy`, or connect it to a Worker named `mta-sts` with Workers Builds (see [Connecting this repository to an existing Worker](#connecting-this-repository-to-an-existing-worker)). Keep the name `mta-sts` on the button's setup page; the Worker name must be `mta-sts`, matching `wrangler.jsonc`.
 2. **Set the variables** in the dashboard under **Workers & Pages > mta-sts > Settings > Variables and Secrets**. Include `APEX_DOMAINS` and the six policy variables. `keep_vars` in `wrangler.jsonc` keeps later deploys from deleting them.
 3. **Attach each `mta-sts` host** under **Settings > Domains & Routes > Add**:
-	- *Custom domain* (simplest): add `mta-sts.example.com` and `mta-sts.alias.example.com`. Cloudflare creates the DNS record and certificate for you.
-	- *Route*: add a route such as `mta-sts.example.com/*` and make sure a proxied DNS record exists for that host.
+	- *Custom Domain* (recommended for every `mta-sts` host): add `mta-sts.example.com` and `mta-sts.alias.example.com`. Cloudflare creates the DNS record and a certificate for that exact host name, including multi-level names such as `mta-sts.alias.example.com`. No paid add-on is required. See [Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/).
+	- *Route* (alternative): add a route such as `mta-sts.example.com/*`. The host needs a [proxied DNS record](https://developers.cloudflare.com/workers/configuration/routing/routes/). On a full setup, [Universal SSL](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/limitations/) covers only the apex and first-level names, so `mta-sts.example.com` is covered but `mta-sts.alias.example.com` is not. Without a valid certificate, senders cannot fetch the policy. For those alias hosts, enable [Total TLS](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/total-tls/) or order an [advanced certificate](https://developers.cloudflare.com/ssl/edge-certificates/advanced-certificate-manager/) (both need the paid Advanced Certificate Manager add-on), or upload a [custom certificate](https://developers.cloudflare.com/ssl/edge-certificates/custom-certificates/) (Business and Enterprise plans).
 4. **Publish the TXT record** for each domain that has a policy:
 
 	```
@@ -131,7 +137,31 @@ If a Worker named `mta-sts` already runs, you can connect the repository without
 
 ## Logs and traces
 
-`wrangler.jsonc` turns on Workers Logs, traces and Issues for all requests. The logs contain request URLs. Change the `observability` block if you want less logging; settings changed only in the dashboard are replaced at the next deploy.
+`wrangler.jsonc` turns on Workers Logs, traces and Issues for all requests. Change the `observability` block if you want less logging; settings changed only in the dashboard are replaced at the next deploy.
+
+When a policy request returns `500`, the Worker writes one `console.error` line that names every variable that is wrong for that request, each with `missing` or `invalid`. The Worker writes variable names and reasons only. It never writes variable values, the host, URL, headers or IP. Example:
+
+```js
+{
+	level: "error",
+	message: "Misconfigured MTA-STS policy: SUBDOMAIN_MX missing, SUBDOMAIN_MAX_AGE invalid",
+	event: "config_error",
+	variables: [
+		{ name: "SUBDOMAIN_MX", reason: "missing" },
+		{ name: "SUBDOMAIN_MAX_AGE", reason: "invalid" },
+	],
+}
+```
+
+In Workers Logs, filter with:
+
+| Filter | Meaning |
+| --- | --- |
+| `$metadata.level` equals `error` | all error-level lines, including configuration errors |
+| `$metadata.message` includes a variable name, for example `SUBDOMAIN_MX` | that variable was reported |
+| `event` equals `config_error` | this Worker's configuration errors |
+
+Cloudflare adds the request method, URL and Ray ID to the stored console line. Invocation logs, which are on in this repository, also contain request headers and related request metadata.
 
 ## Development
 

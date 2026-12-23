@@ -14,9 +14,13 @@ function stripOneTrailingDot(value) {
 	return value.endsWith(".") ? value.slice(0, -1) : value;
 }
 
+function isBlank(raw) {
+	return raw == null || String(raw).trim() === "";
+}
+
 function readApexDomains(env) {
 	const raw = env.APEX_DOMAINS;
-	if (raw == null || String(raw).trim() === "") {
+	if (isBlank(raw)) {
 		return null;
 	}
 
@@ -35,23 +39,31 @@ function readApexDomains(env) {
 	return domains.length === 0 ? null : domains;
 }
 
-function readMx(raw, required) {
-	const entries = (raw || "")
+function mxEntries(raw) {
+	return (raw || "")
 		.split(",")
 		.map((s) => s.trim())
 		.filter(Boolean);
+}
+
+function mxEntryOk(entry) {
+	const value = stripOneTrailingDot(entry);
+	const domain = value.startsWith("*.") ? value.slice(2) : value;
+	return isHostname(domain, 1) && value.length <= 253;
+}
+
+function readMx(raw, required) {
+	const entries = mxEntries(raw);
 	if (entries.length === 0) {
 		return required ? null : [];
 	}
 
 	const mx = [];
 	for (const entry of entries) {
-		const value = stripOneTrailingDot(entry);
-		const domain = value.startsWith("*.") ? value.slice(2) : value;
-		if (!isHostname(domain, 1) || value.length > 253) {
+		if (!mxEntryOk(entry)) {
 			return null;
 		}
-		mx.push(value);
+		mx.push(stripOneTrailingDot(entry));
 	}
 	return mx;
 }
@@ -83,6 +95,48 @@ function readPolicy(env, prefix) {
 		...mx.map((host) => `mx: ${host}`),
 		`max_age: ${maxAge}`,
 	].join("\n") + "\n";
+}
+
+function policyProblems(env, prefix) {
+	const problems = [];
+	const modeRaw = env[`${prefix}_MODE`];
+	const mode = (modeRaw || "").trim().toLowerCase();
+	const modeOk = VALID_MODES.has(mode);
+	const mxRaw = env[`${prefix}_MX`];
+	const entries = mxEntries(mxRaw);
+
+	if (entries.length === 0) {
+		if (modeOk && mode !== "none") {
+			problems.push({ name: `${prefix}_MX`, reason: "missing" });
+		}
+	} else if (entries.some((entry) => !mxEntryOk(entry))) {
+		problems.push({ name: `${prefix}_MX`, reason: "invalid" });
+	}
+
+	if (isBlank(modeRaw)) {
+		problems.push({ name: `${prefix}_MODE`, reason: "missing" });
+	} else if (!modeOk) {
+		problems.push({ name: `${prefix}_MODE`, reason: "invalid" });
+	}
+
+	const maxAgeRaw = env[`${prefix}_MAX_AGE`];
+	if (isBlank(maxAgeRaw)) {
+		problems.push({ name: `${prefix}_MAX_AGE`, reason: "missing" });
+	} else if (readMaxAge(maxAgeRaw) === null) {
+		problems.push({ name: `${prefix}_MAX_AGE`, reason: "invalid" });
+	}
+
+	return problems;
+}
+
+function logConfigError(problems) {
+	const detail = problems.map((problem) => `${problem.name} ${problem.reason}`).join(", ");
+	console.error({
+		level: "error",
+		message: `Misconfigured MTA-STS policy: ${detail}`,
+		event: "config_error",
+		variables: problems,
+	});
 }
 
 function policyDomain(hostname) {
@@ -129,6 +183,10 @@ export default {
 
 		const apexDomains = readApexDomains(env);
 		if (!apexDomains) {
+			logConfigError([{
+				name: "APEX_DOMAINS",
+				reason: isBlank(env.APEX_DOMAINS) ? "missing" : "invalid",
+			}]);
 			return new Response("Misconfigured MTA-STS policy\n", { status: 500 });
 		}
 
@@ -139,6 +197,7 @@ export default {
 
 		const policy = readPolicy(env, prefix);
 		if (!policy) {
+			logConfigError(policyProblems(env, prefix));
 			return new Response("Misconfigured MTA-STS policy\n", { status: 500 });
 		}
 
