@@ -1,0 +1,20 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "mta-sts",
+	"main": "src/index.js",
+	"compatibility_date": "2026-12-17",
+
+	// Never expose *.workers.dev or preview URLs. The Worker is only
+	// reachable through the custom domains or routes you attach to it.
+	"workers_dev": false,
+	"preview_urls": false,
+
+	// No "routes" or "route" key on purpose: routes and custom domains are
+	// managed in the Cloudflare dashboard, so a deploy leaves them alone and
+	// the same repository can be deployed to more than one account.
+
+	// The six APEX_* and SUBDOMAIN_* variables are set in the dashboard
+	// (Settings > Variables and Secrets). keep_vars stops a deploy from
+	// deleting them. See README.md.
+	"keep_vars": true
+}
