@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format is based on 
 
 Earlier iterations are numbered retroactively as drafts. They were never tagged.
 
+## [1.0.2] - 2026-12-23
+
+### Fixed
+
+- `APEX_MAX_AGE` and `SUBDOMAIN_MAX_AGE` above `31557600` are invalid configuration and return `500`. `31557600` itself is valid. `0` is still rejected.
+
 ## [1.0.1] - 2026-12-23
 
 ### Added

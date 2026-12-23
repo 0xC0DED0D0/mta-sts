@@ -131,3 +131,20 @@ test("mode none is accepted", async () => {
 	const body = await (await call("mta-sts.example.com", { vars })).text();
 	assert.match(body, /^mode: none$/m);
 });
+
+for (const prefix of ["APEX", "SUBDOMAIN"]) {
+	const host = prefix === "APEX" ? "mta-sts.example.com" : "mta-sts.alias.example.com";
+	test(`${prefix}_MAX_AGE 31557600 is accepted`, async () => {
+		const vars = { ...env, [`${prefix}_MAX_AGE`]: "31557600" };
+		const res = await call(host, { vars });
+		assert.equal(res.status, 200);
+		assert.equal(res.headers.get("content-type"), "text/plain; charset=utf-8");
+		assert.match(await res.text(), /^max_age: 31557600$/m);
+	});
+	test(`${prefix}_MAX_AGE 31557601 returns 500`, async () => {
+		const vars = { ...env, [`${prefix}_MAX_AGE`]: "31557601" };
+		const res = await call(host, { vars });
+		assert.equal(res.status, 500);
+		assert.equal(await res.text(), "Misconfigured MTA-STS policy\n");
+	});
+}
