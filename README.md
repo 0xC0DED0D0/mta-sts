@@ -91,11 +91,13 @@ If every policy request returns `500`, `APEX_DOMAINS` may be missing or invalid.
 
 These steps assume the domain's DNS is on Cloudflare.
 
-1. **Create the Worker.** Use the Deploy to Cloudflare button at the top, deploy this repository with `npx wrangler deploy`, or connect it to a Worker named `mta-sts` with Workers Builds (see [Connecting this repository to an existing Worker](#connecting-this-repository-to-an-existing-worker)). Keep the name `mta-sts` on the button's setup page; the Worker name must be `mta-sts`, matching `wrangler.jsonc`.
+1. **Create the Worker.** Use the Deploy to Cloudflare button at the top, deploy this repository with `npx wrangler deploy`, or connect it to a Worker named `mta-sts` with Workers Builds. With Workers Builds, no build command is needed and the default deploy command `npx wrangler deploy` is right. Keep the name `mta-sts` on the button's setup page; the Worker name must be `mta-sts`, matching `wrangler.jsonc`.
 2. **Set the variables** in the dashboard under **Workers & Pages > mta-sts > Settings > Variables and Secrets**. Include `APEX_DOMAINS` and the six policy variables. `keep_vars` in `wrangler.jsonc` keeps later deploys from deleting them.
 3. **Attach each `mta-sts` host** under **Settings > Domains & Routes > Add**:
 	- *Custom Domain* (recommended for every `mta-sts` host): add `mta-sts.example.com` and `mta-sts.alias.example.com`. Cloudflare creates the DNS record and a certificate for that exact host name, including multi-level names such as `mta-sts.alias.example.com`. No paid add-on is required. See [Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/).
 	- *Route* (alternative): add a route such as `mta-sts.example.com/*`. The host needs a [proxied DNS record](https://developers.cloudflare.com/workers/configuration/routing/routes/). On a full setup, [Universal SSL](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/limitations/) covers only the apex and first-level names, so `mta-sts.example.com` is covered but `mta-sts.alias.example.com` is not. Without a valid certificate, senders cannot fetch the policy. For those alias hosts, enable [Total TLS](https://developers.cloudflare.com/ssl/edge-certificates/additional-options/total-tls/) or order an [advanced certificate](https://developers.cloudflare.com/ssl/edge-certificates/advanced-certificate-manager/) (both need the paid Advanced Certificate Manager add-on), or upload a [custom certificate](https://developers.cloudflare.com/ssl/edge-certificates/custom-certificates/) (Business and Enterprise plans).
+
+	Routes and custom domains set in the dashboard survive deploys, because `wrangler.jsonc` has no `routes` key.
 4. **Publish the TXT record** for each domain that has a policy:
 
 	```
@@ -124,16 +126,6 @@ Start every domain with `mode: testing` and a short `max_age` (for example `8640
 Set `APEX_DOMAINS` in the dashboard of every Cloudflare account **before** deploying 2.0.0. Otherwise every policy request returns `500`. Version 1.x ignores the variable, so setting it early is safe.
 
 See [`APEX_DOMAINS`](#apex_domains) for what to enter.
-
-## Connecting this repository to an existing Worker
-
-If a Worker named `mta-sts` already runs, you can connect the repository without recreating it: **Workers & Pages > mta-sts > Settings > Builds > Connect**.
-
-- Connecting does not build or deploy anything by itself. The next push to the production branch (`master`) builds and deploys.
-- Use the default deploy command `npx wrangler deploy`. No build command is needed.
-- Builds for other branches can upload preview versions. Turn off non-production branch builds in the Builds settings if you do not want them. `preview_urls: false` keeps such versions from getting public preview URLs.
-- **Compare the running code with `src/index.js` first.** The first build replaces whatever code the Worker runs now.
-- Routes, custom domains and variables set in the dashboard are kept: `wrangler.jsonc` has no `routes` key and sets `keep_vars: true`.
 
 ## Logs and traces
 
