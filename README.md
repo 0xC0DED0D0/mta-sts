@@ -4,6 +4,10 @@ A small Cloudflare Worker that hosts [MTA-STS](https://www.rfc-editor.org/rfc/rf
 
 One deployment serves every `mta-sts.*` host you attach to it. All policy values come from environment variables, so the code contains no domain names and the same repository can be deployed to several Cloudflare accounts.
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/0xC0DED0D0/mta-sts)
+
+The button copies this repository to your own GitHub or GitLab account and deploys the Worker to your Cloudflare account with Workers Builds. It does not set the variables, attach the `mta-sts` hosts or publish the TXT record, so continue with step 2 under [Setup](#setup).
+
 ## What MTA-STS is
 
 SMTP between mail servers uses opportunistic TLS: a sending server encrypts if it can, and an attacker in the middle can silently downgrade or redirect the connection. MTA-STS (RFC 8461) lets a domain publish a policy saying "my mail servers are these hosts, and they always support TLS with a valid certificate". Senders that support MTA-STS then refuse to deliver over an unencrypted or unverified connection.
@@ -81,7 +85,7 @@ If every policy request returns `500`, `APEX_DOMAINS` may be missing or invalid.
 
 These steps assume the domain's DNS is on Cloudflare.
 
-1. **Create the Worker.** Either deploy this repository with `npx wrangler deploy`, or connect it to a Worker named `mta-sts` with Workers Builds (see [Connecting this repository to an existing Worker](#connecting-this-repository-to-an-existing-worker)). The Worker name must be `mta-sts`, matching `wrangler.jsonc`.
+1. **Create the Worker.** Use the Deploy to Cloudflare button at the top, deploy this repository with `npx wrangler deploy`, or connect it to a Worker named `mta-sts` with Workers Builds (see [Connecting this repository to an existing Worker](#connecting-this-repository-to-an-existing-worker)). Keep the name `mta-sts` on the button's setup page; the Worker name must be `mta-sts`, matching `wrangler.jsonc`.
 2. **Set the variables** in the dashboard under **Workers & Pages > mta-sts > Settings > Variables and Secrets**. Include `APEX_DOMAINS` and the six policy variables. `keep_vars` in `wrangler.jsonc` keeps later deploys from deleting them.
 3. **Attach each `mta-sts` host** under **Settings > Domains & Routes > Add**:
 	- *Custom domain* (simplest): add `mta-sts.example.com` and `mta-sts.alias.example.com`. Cloudflare creates the DNS record and certificate for you.

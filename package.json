@@ -1,6 +1,6 @@
 {
 	"name": "mta-sts",
-	"version": "2.0.1",
+	"version": "2.0.2",
 	"private": true,
 	"description": "Cloudflare Worker that serves MTA-STS policies for a primary domain and alias subdomains.",
 	"license": "0BSD",

@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format is based on 
 
 Earlier iterations are numbered retroactively as drafts. They were never tagged.
 
+## [2.0.2] - 2026-12-23
+
+### Added
+
+- Deploy to Cloudflare button in the README. Behaviour is unchanged.
+
 ## [2.0.1] - 2026-12-23
 
 ### Changed
