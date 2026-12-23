@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format is based on 
 
 Earlier iterations are numbered retroactively as drafts. They were never tagged.
 
+## [2.1.1] - 2026-12-23
+
+### Changed
+
+- README: the section "Connecting this repository to an existing Worker" was removed. There are no code changes.
+
+No action is needed when upgrading.
+
 ## [2.1.0] - 2026-12-23
 
 ### Added
