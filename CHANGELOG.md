@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format is based on 
 
 Earlier iterations are numbered retroactively as drafts. They were never tagged.
 
+## [1.0.1] - 2026-12-23
+
+### Added
+
+- `observability` settings in `wrangler.jsonc`: logs, traces and Issues.
+
 ## [1.0.0] - 2026-12-23
 
 First public release. The Worker code is the code that was already running, written on 2026-12-13.
