@@ -158,4 +158,4 @@ Indent with tabs (see `.editorconfig`).
 
 ## License
 
-CC0 1.0 Universal. See [LICENSE](LICENSE).
+[0BSD](LICENSE).
