@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format is based on 
 
 Earlier iterations are numbered retroactively as drafts. They were never tagged.
 
+## [2.0.1] - 2026-12-23
+
+### Changed
+
+- The licence is now 0BSD instead of CC0 1.0. Versions up to and including 2.0.0 were released under CC0 1.0. Behaviour is unchanged.
+
 ## [2.0.0] - 2026-12-23
 
 ### Added
