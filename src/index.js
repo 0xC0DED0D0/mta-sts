@@ -1,4 +1,5 @@
 const VALID_MODES = new Set(["enforce", "testing", "none"]);
+const MAX_MAX_AGE = 31557600;
 
 function readPolicy(env, prefix) {
 	const mx = (env[`${prefix}_MX`] || "")
@@ -9,7 +10,7 @@ function readPolicy(env, prefix) {
 	const maxAgeRaw = (env[`${prefix}_MAX_AGE`] || "").trim();
 	const maxAge = /^\d+$/.test(maxAgeRaw) ? Number(maxAgeRaw) : 0;
 
-	if (mx.length === 0 || !VALID_MODES.has(mode) || maxAge <= 0) {
+	if (mx.length === 0 || !VALID_MODES.has(mode) || maxAge <= 0 || maxAge > MAX_MAX_AGE) {
 		return null;
 	}
 

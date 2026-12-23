@@ -53,7 +53,7 @@ All six are required. Set them as plain-text variables on the Worker (**Settings
 | --- | --- | --- |
 | `APEX_MX` | Comma-separated MX host names. Spaces and empty entries are ignored. A wildcard such as `*.example.net` is allowed by RFC 8461. | `mail.protonmail.ch,mailsec.protonmail.ch` |
 | `APEX_MODE` | `testing`, `enforce` or `none` (case-insensitive) | `enforce` |
-| `APEX_MAX_AGE` | Whole number of seconds, greater than 0. RFC 8461 allows at most `31557600` (about one year). | `604800` |
+| `APEX_MAX_AGE` | Whole number of seconds from `1` to `31557600` inclusive. RFC 8461's maximum is `31557600` (about one year). | `604800` |
 | `SUBDOMAIN_MX` | Same as `APEX_MX` | `mx1.simplelogin.co,mx2.simplelogin.co` |
 | `SUBDOMAIN_MODE` | Same as `APEX_MODE` | `testing` |
 | `SUBDOMAIN_MAX_AGE` | Same as `APEX_MAX_AGE` | `86400` |
