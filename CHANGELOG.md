@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format is based on 
 
 Earlier iterations are numbered retroactively as drafts. They were never tagged.
 
+## [2.1.0] - 2026-12-23
+
+### Added
+
+- Each configuration `500` writes one structured `console.error` line with `event` `config_error` and the names of the variables that are wrong for that request, each marked `missing` or `invalid`. Variable values are not logged. The client response is unchanged.
+
+### Changed
+
+- README: Custom Domain is the recommended way to attach every `mta-sts` host. Route is documented as the alternative that needs a proxied DNS record and, for alias hosts on a full setup, Total TLS, an advanced certificate or a custom certificate.
+- README: the Logs and traces section documents the new error line and Workers Logs filters. The Variables table cells for `APEX_DOMAINS` and `APEX_MX`, and the `APEX_DOMAINS` section, are split into shorter parts.
+
+No action is needed when upgrading.
+
 ## [2.0.2] - 2026-12-23
 
 ### Added
