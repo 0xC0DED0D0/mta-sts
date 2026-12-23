@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format is based on 
 
 Earlier iterations are numbered retroactively as drafts. They were never tagged.
 
+## [2.0.0] - 2026-12-23
+
+### Added
+
+- Required variable `APEX_DOMAINS`: comma-separated primary domains. **Breaking change:** 2.0.0 returns `500` for every policy request until this variable is set. Version 1.x ignores it, so it can be set before the deploy.
+
+### Changed
+
+- Apex versus subdomain is chosen from `APEX_DOMAINS`, not by counting labels. A host such as `mta-sts.example.co.uk` can receive the `APEX_*` policy.
+- A request host may end with one trailing dot. More than one trailing dot returns `404`. Hosts that are not a listed domain or below one return `404`.
+- Each `mx` value must be an RFC 8461 pattern: a host name, optionally with `*.` as the entire left-most label. Invalid entries return `500`. One trailing dot is stripped; otherwise the entry is emitted as written.
+- Mode `none` may omit MX. Modes `enforce` and `testing` still need at least one MX.
+- `max_age` accepts `0` through `31557600`, with at most 10 digits, matching RFC 8461. Missing or malformed values still return `500`.
+- Documented Node.js requirement is `>=22.19.0`, matching Wrangler 4.177.0.
+
 ## [1.0.2] - 2026-12-23
 
 ### Fixed
