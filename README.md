@@ -139,7 +139,7 @@ If a Worker named `mta-sts` already runs, you can connect the repository without
 
 `wrangler.jsonc` turns on Workers Logs, traces and Issues for all requests. Change the `observability` block if you want less logging; settings changed only in the dashboard are replaced at the next deploy.
 
-When a policy request returns `500`, the Worker writes one `console.error` line that names every variable that is wrong for that request, each with `missing` or `invalid`. Variable values, the request host, URL, headers and IP are never logged. Example:
+When a policy request returns `500`, the Worker writes one `console.error` line that names every variable that is wrong for that request, each with `missing` or `invalid`. The Worker writes variable names and reasons only. It never writes variable values, the host, URL, headers or IP. Example:
 
 ```js
 {
@@ -157,11 +157,11 @@ In Workers Logs, filter with:
 
 | Filter | Meaning |
 | --- | --- |
-| `$metadata.level` equals `error` | configuration error lines |
+| `$metadata.level` equals `error` | all error-level lines, including configuration errors |
 | `$metadata.message` includes a variable name, for example `SUBDOMAIN_MX` | that variable was reported |
 | `event` equals `config_error` | this Worker's configuration errors |
 
-Cloudflare's own invocation logs still contain the request URL, method and headers.
+Cloudflare adds the request method, URL and Ray ID to the stored console line. Invocation logs, which are on in this repository, also contain request headers and related request metadata.
 
 ## Development
 
