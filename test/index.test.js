@@ -319,3 +319,206 @@ for (const prefix of ["APEX", "SUBDOMAIN"]) {
 		await assertStatus(await call(host, { vars }), 500, "Misconfigured MTA-STS policy\n");
 	});
 }
+
+function captureErrors(fn) {
+	const lines = [];
+	const original = console.error;
+	console.error = (...args) => {
+		lines.push(args);
+	};
+	try {
+		return { result: fn(), lines };
+	} finally {
+		console.error = original;
+	}
+}
+
+function loggedText(lines) {
+	return lines.map((args) => args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" ")).join("\n");
+}
+
+async function assertConfigError(res, lines, problems) {
+	assert.equal(res.status, 500);
+	assert.equal(await res.text(), "Misconfigured MTA-STS policy\n");
+	assert.equal(lines.length, 1);
+	assert.equal(lines[0].length, 1);
+	const entry = lines[0][0];
+	assert.equal(entry.level, "error");
+	assert.equal(entry.event, "config_error");
+	assert.deepEqual(entry.variables, problems);
+	assert.equal(
+		entry.message,
+		`Misconfigured MTA-STS policy: ${problems.map((problem) => `${problem.name} ${problem.reason}`).join(", ")}`,
+	);
+	const text = loggedText(lines);
+	assert.equal(text.includes("mta-sts.example.com"), false);
+	assert.equal(text.includes("mta-sts.alias.example.com"), false);
+}
+
+async function assertNoLog(res, lines, status) {
+	assert.equal(res.status, status);
+	assert.equal(lines.length, 0);
+}
+
+test("APEX_DOMAINS missing logs only that variable", async () => {
+	const vars = { ...env, APEX_MX: "BAD_MX_VALUE_xyz" };
+	delete vars.APEX_DOMAINS;
+	const { result, lines } = captureErrors(() => call("mta-sts.example.com", { vars }));
+	await assertConfigError(await result, lines, [{ name: "APEX_DOMAINS", reason: "missing" }]);
+	assert.equal(loggedText(lines).includes("BAD_MX_VALUE_xyz"), false);
+});
+
+test("APEX_DOMAINS invalid logs only that variable", async () => {
+	const vars = { ...env, APEX_DOMAINS: "BAD_APEX_VALUE_xyz", SUBDOMAIN_MX: "BAD_SUB_MX_xyz" };
+	const { result, lines } = captureErrors(() => call("mta-sts.alias.example.com", { vars }));
+	await assertConfigError(await result, lines, [{ name: "APEX_DOMAINS", reason: "invalid" }]);
+	const text = loggedText(lines);
+	assert.equal(text.includes("BAD_APEX_VALUE_xyz"), false);
+	assert.equal(text.includes("BAD_SUB_MX_xyz"), false);
+});
+
+for (const prefix of ["APEX", "SUBDOMAIN"]) {
+	const host = prefix === "APEX" ? "mta-sts.example.com" : "mta-sts.alias.example.com";
+
+	test(`${prefix}_MX missing logs that variable`, async () => {
+		const vars = { ...env };
+		delete vars[`${prefix}_MX`];
+		const { result, lines } = captureErrors(() => call(host, { vars }));
+		await assertConfigError(await result, lines, [{ name: `${prefix}_MX`, reason: "missing" }]);
+	});
+
+	test(`${prefix}_MX with only separators logs missing`, async () => {
+		const vars = { ...env, [`${prefix}_MX`]: " , ," };
+		const { result, lines } = captureErrors(() => call(host, { vars }));
+		await assertConfigError(await result, lines, [{ name: `${prefix}_MX`, reason: "missing" }]);
+	});
+
+	test(`${prefix}_MX invalid logs that variable`, async () => {
+		const vars = { ...env, [`${prefix}_MX`]: "BAD_MX_VALUE_xyz" };
+		const { result, lines } = captureErrors(() => call(host, { vars }));
+		await assertConfigError(await result, lines, [{ name: `${prefix}_MX`, reason: "invalid" }]);
+		assert.equal(loggedText(lines).includes("BAD_MX_VALUE_xyz"), false);
+	});
+
+	test(`${prefix}_MODE missing logs that variable`, async () => {
+		const vars = { ...env };
+		delete vars[`${prefix}_MODE`];
+		const { result, lines } = captureErrors(() => call(host, { vars }));
+		await assertConfigError(await result, lines, [{ name: `${prefix}_MODE`, reason: "missing" }]);
+	});
+
+	test(`${prefix}_MODE invalid logs that variable`, async () => {
+		const vars = { ...env, [`${prefix}_MODE`]: "BAD_MODE_VALUE_xyz" };
+		const { result, lines } = captureErrors(() => call(host, { vars }));
+		await assertConfigError(await result, lines, [{ name: `${prefix}_MODE`, reason: "invalid" }]);
+		assert.equal(loggedText(lines).includes("BAD_MODE_VALUE_xyz"), false);
+	});
+
+	test(`${prefix}_MAX_AGE missing logs that variable`, async () => {
+		const vars = { ...env };
+		delete vars[`${prefix}_MAX_AGE`];
+		const { result, lines } = captureErrors(() => call(host, { vars }));
+		await assertConfigError(await result, lines, [{ name: `${prefix}_MAX_AGE`, reason: "missing" }]);
+	});
+
+	test(`${prefix}_MAX_AGE invalid logs that variable`, async () => {
+		const vars = { ...env, [`${prefix}_MAX_AGE`]: "BAD_AGE_VALUE_xyz" };
+		const { result, lines } = captureErrors(() => call(host, { vars }));
+		await assertConfigError(await result, lines, [{ name: `${prefix}_MAX_AGE`, reason: "invalid" }]);
+		assert.equal(loggedText(lines).includes("BAD_AGE_VALUE_xyz"), false);
+	});
+
+	test(`several ${prefix} variables wrong at once are all logged`, async () => {
+		const vars = {
+			...env,
+			[`${prefix}_MX`]: "BAD_MX_VALUE_xyz",
+			[`${prefix}_MODE`]: "BAD_MODE_VALUE_xyz",
+			[`${prefix}_MAX_AGE`]: "BAD_AGE_VALUE_xyz",
+		};
+		const { result, lines } = captureErrors(() => call(host, { vars }));
+		await assertConfigError(await result, lines, [
+			{ name: `${prefix}_MX`, reason: "invalid" },
+			{ name: `${prefix}_MODE`, reason: "invalid" },
+			{ name: `${prefix}_MAX_AGE`, reason: "invalid" },
+		]);
+		const text = loggedText(lines);
+		assert.equal(text.includes("BAD_MX_VALUE_xyz"), false);
+		assert.equal(text.includes("BAD_MODE_VALUE_xyz"), false);
+		assert.equal(text.includes("BAD_AGE_VALUE_xyz"), false);
+	});
+
+	test(`${prefix} mode none without MX returns 200 and logs nothing`, async () => {
+		const vars = { ...env, [`${prefix}_MODE`]: "none" };
+		delete vars[`${prefix}_MX`];
+		const { result, lines } = captureErrors(() => call(host, { vars }));
+		const res = await result;
+		await assertNoLog(res, lines, 200);
+		assert.equal(await res.text(), "version: STSv1\nmode: none\nmax_age: " + env[`${prefix}_MAX_AGE`] + "\n");
+	});
+
+	test(`${prefix} missing mode does not report empty MX`, async () => {
+		const vars = { ...env };
+		delete vars[`${prefix}_MODE`];
+		delete vars[`${prefix}_MX`];
+		const { result, lines } = captureErrors(() => call(host, { vars }));
+		await assertConfigError(await result, lines, [{ name: `${prefix}_MODE`, reason: "missing" }]);
+	});
+
+	test(`${prefix} invalid mode reports non-empty invalid MX`, async () => {
+		const vars = { ...env, [`${prefix}_MODE`]: "strict", [`${prefix}_MX`]: "BAD_MX_VALUE_xyz" };
+		const { result, lines } = captureErrors(() => call(host, { vars }));
+		await assertConfigError(await result, lines, [
+			{ name: `${prefix}_MX`, reason: "invalid" },
+			{ name: `${prefix}_MODE`, reason: "invalid" },
+		]);
+		assert.equal(loggedText(lines).includes("BAD_MX_VALUE_xyz"), false);
+	});
+}
+
+test("broken SUBDOMAIN config on an apex request returns 200 and logs nothing", async () => {
+	const vars = { ...env, SUBDOMAIN_MX: "BAD_SUB_MX_xyz" };
+	delete vars.SUBDOMAIN_MODE;
+	const { result, lines } = captureErrors(() => call("mta-sts.example.com", { vars }));
+	const res = await result;
+	await assertNoLog(res, lines, 200);
+	assert.equal(await res.text(), APEX_BODY);
+});
+
+test("200, 404 and 405 responses write no log line", async () => {
+	for (const [host, options, status] of [
+		["mta-sts.example.com", {}, 200],
+		["mta-sts.alias.example.com", { method: "HEAD" }, 200],
+		["mta-sts.example.com", { path: "/" }, 404],
+		["mta-sts.example.net", {}, 404],
+		["mta-sts.example.com", { method: "POST" }, 405],
+	]) {
+		const { result, lines } = captureErrors(() => call(host, options));
+		await assertNoLog(await result, lines, status);
+	}
+});
+
+test("a query string on the policy URL still gives 200", async () => {
+	await assertPolicy(await call("mta-sts.example.com", { path: `${PATH}?source=test` }), APEX_BODY);
+});
+
+test("a punycode APEX_DOMAINS value works", async () => {
+	const vars = { ...env, APEX_DOMAINS: "xn--fsq.example" };
+	await assertPolicy(await call("mta-sts.xn--fsq.example", { vars }), APEX_BODY);
+	await assertPolicy(await call("mta-sts.alias.xn--fsq.example", { vars }), SUBDOMAIN_BODY);
+});
+
+test("MX length 253 is accepted and 254 is rejected", async () => {
+	const mx253 = `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(61)}`;
+	const mx254 = `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(62)}`;
+	assert.equal(mx253.length, 253);
+	assert.equal(mx254.length, 254);
+	await assertPolicy(
+		await call("mta-sts.example.com", { vars: { ...env, APEX_MX: mx253 } }),
+		`version: STSv1\nmode: enforce\nmx: ${mx253}\nmax_age: 604800\n`,
+	);
+	await assertStatus(
+		await call("mta-sts.example.com", { vars: { ...env, APEX_MX: mx254 } }),
+		500,
+		"Misconfigured MTA-STS policy\n",
+	);
+});
