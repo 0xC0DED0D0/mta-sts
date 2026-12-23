@@ -102,6 +102,10 @@ If a Worker named `mta-sts` already runs, you can connect the repository without
 - **Compare the running code with `src/index.js` first.** The first build replaces whatever code the Worker runs now.
 - Routes, custom domains and variables set in the dashboard are kept: `wrangler.jsonc` has no `routes` key and sets `keep_vars: true`.
 
+## Logs and traces
+
+`wrangler.jsonc` turns on Workers Logs, traces and Issues for all requests. The logs contain request URLs. Change the `observability` block if you want less logging; settings changed only in the dashboard are replaced at the next deploy.
+
 ## Development
 
 Requires Node.js 20 or later.
