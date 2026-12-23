@@ -5,6 +5,7 @@ import worker from "../src/index.js";
 const PATH = "/.well-known/mta-sts.txt";
 
 const env = {
+	APEX_DOMAINS: "example.com",
 	APEX_MX: "mail.protonmail.ch, mailsec.protonmail.ch",
 	APEX_MODE: "enforce",
 	APEX_MAX_AGE: "604800",
@@ -13,30 +14,33 @@ const env = {
 	SUBDOMAIN_MAX_AGE: "86400",
 };
 
+const APEX_BODY =
+	"version: STSv1\nmode: enforce\nmx: mail.protonmail.ch\nmx: mailsec.protonmail.ch\nmax_age: 604800\n";
+const SUBDOMAIN_BODY =
+	"version: STSv1\nmode: testing\nmx: mx1.simplelogin.co\nmx: mx2.simplelogin.co\nmax_age: 86400\n";
+
 function call(host, { method = "GET", path = PATH, vars = env } = {}) {
 	return worker.fetch(new Request(`https://${host}${path}`, { method }), vars);
 }
 
-test("apex host gets the APEX policy with exact body and headers", async () => {
-	const res = await call("mta-sts.example.com");
+async function assertPolicy(res, body) {
 	assert.equal(res.status, 200);
 	assert.equal(res.headers.get("content-type"), "text/plain; charset=utf-8");
 	assert.equal(res.headers.get("cache-control"), "public, max-age=3600");
-	assert.equal(
-		await res.text(),
-		"version: STSv1\nmode: enforce\nmx: mail.protonmail.ch\nmx: mailsec.protonmail.ch\nmax_age: 604800\n",
-	);
+	assert.equal(await res.text(), body);
+}
+
+async function assertStatus(res, status, body) {
+	assert.equal(res.status, status);
+	assert.equal(await res.text(), body);
+}
+
+test("apex host gets the APEX policy with exact body and headers", async () => {
+	await assertPolicy(await call("mta-sts.example.com"), APEX_BODY);
 });
 
 test("subdomain host gets the SUBDOMAIN policy", async () => {
-	const res = await call("mta-sts.alias.example.com");
-	assert.equal(res.status, 200);
-	assert.equal(res.headers.get("content-type"), "text/plain; charset=utf-8");
-	assert.equal(res.headers.get("cache-control"), "public, max-age=3600");
-	assert.equal(
-		await res.text(),
-		"version: STSv1\nmode: testing\nmx: mx1.simplelogin.co\nmx: mx2.simplelogin.co\nmax_age: 86400\n",
-	);
+	await assertPolicy(await call("mta-sts.alias.example.com"), SUBDOMAIN_BODY);
 });
 
 test("host name is matched case-insensitively", async () => {
@@ -47,6 +51,14 @@ test("host name is matched case-insensitively", async () => {
 
 test("HEAD returns headers and no body", async () => {
 	const res = await call("mta-sts.example.com", { method: "HEAD" });
+	assert.equal(res.status, 200);
+	assert.equal(res.headers.get("content-type"), "text/plain; charset=utf-8");
+	assert.equal(res.headers.get("cache-control"), "public, max-age=3600");
+	assert.equal(res.body, null);
+});
+
+test("HEAD on a subdomain returns the SUBDOMAIN headers and no body", async () => {
+	const res = await call("mta-sts.alias.example.com", { method: "HEAD" });
 	assert.equal(res.status, 200);
 	assert.equal(res.headers.get("content-type"), "text/plain; charset=utf-8");
 	assert.equal(res.headers.get("cache-control"), "public, max-age=3600");
@@ -78,12 +90,97 @@ for (const host of ["example.com", "www.example.com", "mta-sts.com", "mta-sts-x.
 	});
 }
 
+test("APEX_DOMAINS is trimmed, lower-cased, and empty entries are ignored", async () => {
+	const vars = { ...env, APEX_DOMAINS: "  Example.COM. , , example.net.  " };
+	await assertPolicy(await call("mta-sts.example.com", { vars }), APEX_BODY);
+	await assertPolicy(await call("mta-sts.example.net", { vars }), APEX_BODY);
+});
+
+test("example.co.uk listed as apex gets the APEX policy", async () => {
+	const vars = { ...env, APEX_DOMAINS: "example.co.uk" };
+	await assertPolicy(await call("mta-sts.example.co.uk", { vars }), APEX_BODY);
+});
+
+test("a host below example.co.uk gets the SUBDOMAIN policy", async () => {
+	const vars = { ...env, APEX_DOMAINS: "example.co.uk" };
+	await assertPolicy(await call("mta-sts.alias.example.co.uk", { vars }), SUBDOMAIN_BODY);
+});
+
+test("APEX_DOMAINS example.com,example.co.uk classifies the README hosts", async () => {
+	const vars = { ...env, APEX_DOMAINS: "example.com,example.co.uk" };
+	await assertPolicy(await call("mta-sts.example.com", { vars }), APEX_BODY);
+	await assertPolicy(await call("mta-sts.example.co.uk", { vars }), APEX_BODY);
+	await assertPolicy(await call("mta-sts.alias.example.com", { vars }), SUBDOMAIN_BODY);
+	await assertPolicy(await call("mta-sts.alias.example.co.uk", { vars }), SUBDOMAIN_BODY);
+	await assertStatus(await call("mta-sts.example.net", { vars }), 404, "Not found\n");
+});
+
+test("notexample.com does not match listed example.com", async () => {
+	await assertStatus(await call("mta-sts.notexample.com"), 404, "Not found\n");
+});
+
+test("an exact match wins when both a domain and its parent are listed", async () => {
+	const vars = { ...env, APEX_DOMAINS: "example.com,alias.example.com" };
+	await assertPolicy(await call("mta-sts.alias.example.com", { vars }), APEX_BODY);
+	await assertPolicy(await call("mta-sts.other.example.com", { vars }), SUBDOMAIN_BODY);
+	await assertPolicy(await call("mta-sts.deep.alias.example.com", { vars }), SUBDOMAIN_BODY);
+});
+
+test("unknown domain returns 404", async () => {
+	await assertStatus(await call("mta-sts.example.net"), 404, "Not found\n");
+});
+
+test("one trailing dot on the request host is accepted", async () => {
+	await assertPolicy(await call("mta-sts.example.com."), APEX_BODY);
+	await assertPolicy(await call("mta-sts.alias.example.com."), SUBDOMAIN_BODY);
+});
+
+test("more than one trailing dot on the request host returns 404", async () => {
+	await assertStatus(await call("mta-sts.example.com.."), 404, "Not found\n");
+	await assertStatus(await call("mta-sts.example.com..."), 404, "Not found\n");
+});
+
+for (const value of [undefined, "", "  ", " , , ", "com", "example", "*.example.com", "-example.com", "example-.com", "example.com-", "exam ple.com", "example_com.com", "example.com..", "exämple.com"]) {
+	const label = value === undefined ? "missing" : JSON.stringify(value);
+	test(`APEX_DOMAINS ${label} returns 500`, async () => {
+		const vars = { ...env };
+		if (value === undefined) {
+			delete vars.APEX_DOMAINS;
+		} else {
+			vars.APEX_DOMAINS = value;
+		}
+		await assertStatus(await call("mta-sts.example.com", { vars }), 500, "Misconfigured MTA-STS policy\n");
+		await assertStatus(await call("mta-sts.alias.example.com", { vars }), 500, "Misconfigured MTA-STS policy\n");
+	});
+}
+
+test("a label longer than 63 in APEX_DOMAINS returns 500", async () => {
+	const vars = { ...env, APEX_DOMAINS: `${"a".repeat(64)}.com` };
+	await assertStatus(await call("mta-sts.example.com", { vars }), 500, "Misconfigured MTA-STS policy\n");
+});
+
+test("an APEX_DOMAINS name longer than 253 returns 500", async () => {
+	const vars = { ...env, APEX_DOMAINS: `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(62)}` };
+	assert.equal(vars.APEX_DOMAINS.length, 254);
+	await assertStatus(await call("mta-sts.example.com", { vars }), 500, "Misconfigured MTA-STS policy\n");
+});
+
+test("invalid APEX_DOMAINS still yields 405 and 404 before configuration", async () => {
+	const vars = { ...env };
+	delete vars.APEX_DOMAINS;
+	const method = await call("mta-sts.example.com", { method: "POST", vars });
+	assert.equal(method.status, 405);
+	assert.equal(method.headers.get("allow"), "GET, HEAD");
+	await assertStatus(await call("mta-sts.example.com", { path: "/", vars }), 404, "Not found\n");
+	await assertStatus(await call("example.com", { vars }), 404, "Not found\n");
+});
+
 for (const prefix of ["APEX", "SUBDOMAIN"]) {
 	const host = prefix === "APEX" ? "mta-sts.example.com" : "mta-sts.alias.example.com";
 	const cases = {
 		[`${prefix}_MX`]: ["", " , ,", undefined],
 		[`${prefix}_MODE`]: ["", "strict", "enforce-ish", undefined],
-		[`${prefix}_MAX_AGE`]: ["", "0", "-1", "1.5", "1e6", "abc", undefined],
+		[`${prefix}_MAX_AGE`]: ["", "-1", "1.5", "1e6", "abc", undefined],
 	};
 	for (const [name, values] of Object.entries(cases)) {
 		for (const value of values) {
@@ -119,6 +216,43 @@ test("MX list is trimmed and empty entries are dropped", async () => {
 	);
 });
 
+test("MX case is preserved and one trailing dot is stripped", async () => {
+	const vars = { ...env, APEX_MX: "Mail.Example.NET." };
+	const res = await call("mta-sts.example.com", { vars });
+	assert.equal(
+		await res.text(),
+		"version: STSv1\nmode: enforce\nmx: Mail.Example.NET\nmax_age: 604800\n",
+	);
+});
+
+test("wildcard MX is accepted", async () => {
+	const vars = { ...env, APEX_MX: "*.example.net" };
+	await assertPolicy(
+		await call("mta-sts.example.com", { vars }),
+		"version: STSv1\nmode: enforce\nmx: *.example.net\nmax_age: 604800\n",
+	);
+});
+
+for (const mx of [
+	"mx:example.net",
+	"mx.example.net\r\ninjected: 1",
+	"mx.example.net\ninjected: 1",
+	"mx example.net",
+	"mx_example.net",
+	"*.*.example.net",
+	"*example.net",
+	"mx.*.example.net",
+	"*",
+	"example.net..",
+	"-mx.example.net",
+	"mx-.example.net",
+]) {
+	test(`invalid MX ${JSON.stringify(mx)} returns 500`, async () => {
+		const vars = { ...env, APEX_MX: mx };
+		await assertStatus(await call("mta-sts.example.com", { vars }), 500, "Misconfigured MTA-STS policy\n");
+	});
+}
+
 test("mode is trimmed and lower-cased, max_age is trimmed", async () => {
 	const vars = { ...env, APEX_MODE: " Testing ", APEX_MAX_AGE: " 3600 " };
 	const body = await (await call("mta-sts.example.com", { vars })).text();
@@ -132,8 +266,41 @@ test("mode none is accepted", async () => {
 	assert.match(body, /^mode: none$/m);
 });
 
+test("mode none without MX emits no mx lines", async () => {
+	const vars = { ...env, APEX_MODE: "none" };
+	delete vars.APEX_MX;
+	await assertPolicy(
+		await call("mta-sts.example.com", { vars }),
+		"version: STSv1\nmode: none\nmax_age: 604800\n",
+	);
+
+	const empty = { ...env, APEX_MODE: "none", APEX_MX: "  , ," };
+	await assertPolicy(
+		await call("mta-sts.example.com", { vars: empty }),
+		"version: STSv1\nmode: none\nmax_age: 604800\n",
+	);
+});
+
+test("mode none with MX validates and emits it", async () => {
+	const vars = { ...env, APEX_MODE: "none", APEX_MX: "mail.example.net" };
+	await assertPolicy(
+		await call("mta-sts.example.com", { vars }),
+		"version: STSv1\nmode: none\nmx: mail.example.net\nmax_age: 604800\n",
+	);
+
+	const bad = { ...env, APEX_MODE: "none", APEX_MX: "mail_example.net" };
+	await assertStatus(await call("mta-sts.example.com", { vars: bad }), 500, "Misconfigured MTA-STS policy\n");
+});
+
 for (const prefix of ["APEX", "SUBDOMAIN"]) {
 	const host = prefix === "APEX" ? "mta-sts.example.com" : "mta-sts.alias.example.com";
+	test(`${prefix}_MAX_AGE 0 is accepted`, async () => {
+		const vars = { ...env, [`${prefix}_MAX_AGE`]: "0" };
+		const res = await call(host, { vars });
+		assert.equal(res.status, 200);
+		assert.equal(res.headers.get("content-type"), "text/plain; charset=utf-8");
+		assert.match(await res.text(), /^max_age: 0$/m);
+	});
 	test(`${prefix}_MAX_AGE 31557600 is accepted`, async () => {
 		const vars = { ...env, [`${prefix}_MAX_AGE`]: "31557600" };
 		const res = await call(host, { vars });
@@ -146,5 +313,9 @@ for (const prefix of ["APEX", "SUBDOMAIN"]) {
 		const res = await call(host, { vars });
 		assert.equal(res.status, 500);
 		assert.equal(await res.text(), "Misconfigured MTA-STS policy\n");
+	});
+	test(`${prefix}_MAX_AGE with more than 10 digits returns 500`, async () => {
+		const vars = { ...env, [`${prefix}_MAX_AGE`]: "00000000001" };
+		await assertStatus(await call(host, { vars }), 500, "Misconfigured MTA-STS policy\n");
 	});
 }

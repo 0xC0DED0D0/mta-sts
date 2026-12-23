@@ -1,12 +1,12 @@
 {
 	"name": "mta-sts",
-	"version": "1.0.2",
+	"version": "2.0.0",
 	"private": true,
 	"description": "Cloudflare Worker that serves MTA-STS policies for a primary domain and alias subdomains.",
 	"license": "CC0-1.0",
 	"type": "module",
 	"engines": {
-		"node": ">=20"
+		"node": ">=22.19.0"
 	},
 	"scripts": {
 		"lint": "node scripts/lint.mjs",

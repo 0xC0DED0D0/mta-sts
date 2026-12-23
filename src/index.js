@@ -1,16 +1,79 @@
 const VALID_MODES = new Set(["enforce", "testing", "none"]);
 const MAX_MAX_AGE = 31557600;
+const LABEL = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
 
-function readPolicy(env, prefix) {
-	const mx = (env[`${prefix}_MX`] || "")
+function isHostname(name, minLabels) {
+	if (name.length === 0 || name.length > 253) {
+		return false;
+	}
+	const labels = name.split(".");
+	return labels.length >= minLabels && labels.every((label) => LABEL.test(label));
+}
+
+function stripOneTrailingDot(value) {
+	return value.endsWith(".") ? value.slice(0, -1) : value;
+}
+
+function readApexDomains(env) {
+	const raw = env.APEX_DOMAINS;
+	if (raw == null || String(raw).trim() === "") {
+		return null;
+	}
+
+	const domains = [];
+	for (const part of String(raw).split(",")) {
+		let domain = part.trim().toLowerCase();
+		if (domain === "") {
+			continue;
+		}
+		domain = stripOneTrailingDot(domain);
+		if (!isHostname(domain, 2)) {
+			return null;
+		}
+		domains.push(domain);
+	}
+	return domains.length === 0 ? null : domains;
+}
+
+function readMx(raw, required) {
+	const entries = (raw || "")
 		.split(",")
 		.map((s) => s.trim())
 		.filter(Boolean);
-	const mode = (env[`${prefix}_MODE`] || "").trim().toLowerCase();
-	const maxAgeRaw = (env[`${prefix}_MAX_AGE`] || "").trim();
-	const maxAge = /^\d+$/.test(maxAgeRaw) ? Number(maxAgeRaw) : 0;
+	if (entries.length === 0) {
+		return required ? null : [];
+	}
 
-	if (mx.length === 0 || !VALID_MODES.has(mode) || maxAge <= 0 || maxAge > MAX_MAX_AGE) {
+	const mx = [];
+	for (const entry of entries) {
+		const value = stripOneTrailingDot(entry);
+		const domain = value.startsWith("*.") ? value.slice(2) : value;
+		if (!isHostname(domain, 1) || value.length > 253) {
+			return null;
+		}
+		mx.push(value);
+	}
+	return mx;
+}
+
+function readMaxAge(raw) {
+	const maxAgeRaw = (raw || "").trim();
+	if (!/^\d{1,10}$/.test(maxAgeRaw)) {
+		return null;
+	}
+	const maxAge = Number(maxAgeRaw);
+	return maxAge > MAX_MAX_AGE ? null : maxAge;
+}
+
+function readPolicy(env, prefix) {
+	const mode = (env[`${prefix}_MODE`] || "").trim().toLowerCase();
+	if (!VALID_MODES.has(mode)) {
+		return null;
+	}
+
+	const mx = readMx(env[`${prefix}_MX`], mode !== "none");
+	const maxAge = readMaxAge(env[`${prefix}_MAX_AGE`]);
+	if (mx === null || maxAge === null) {
 		return null;
 	}
 
@@ -20,6 +83,29 @@ function readPolicy(env, prefix) {
 		...mx.map((host) => `mx: ${host}`),
 		`max_age: ${maxAge}`,
 	].join("\n") + "\n";
+}
+
+function policyDomain(hostname) {
+	const host = hostname.toLowerCase();
+	if (host.endsWith("..")) {
+		return null;
+	}
+	const name = stripOneTrailingDot(host);
+	if (!name.startsWith("mta-sts.")) {
+		return null;
+	}
+	const domain = name.slice("mta-sts.".length);
+	return domain === "" ? null : domain;
+}
+
+function policyPrefix(domain, apexDomains) {
+	if (apexDomains.includes(domain)) {
+		return "APEX";
+	}
+	if (apexDomains.some((apex) => domain.endsWith(`.${apex}`))) {
+		return "SUBDOMAIN";
+	}
+	return null;
 }
 
 export default {
@@ -36,12 +122,21 @@ export default {
 			return new Response("Not found\n", { status: 404 });
 		}
 
-		const parts = url.hostname.toLowerCase().split(".");
-		if (parts[0] !== "mta-sts" || parts.length < 3) {
+		const domain = policyDomain(url.hostname);
+		if (!domain) {
 			return new Response("Not found\n", { status: 404 });
 		}
 
-		const prefix = parts.length === 3 ? "APEX" : "SUBDOMAIN";
+		const apexDomains = readApexDomains(env);
+		if (!apexDomains) {
+			return new Response("Misconfigured MTA-STS policy\n", { status: 500 });
+		}
+
+		const prefix = policyPrefix(domain, apexDomains);
+		if (!prefix) {
+			return new Response("Not found\n", { status: 404 });
+		}
+
 		const policy = readPolicy(env, prefix);
 		if (!policy) {
 			return new Response("Misconfigured MTA-STS policy\n", { status: 500 });

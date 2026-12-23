@@ -27,14 +27,7 @@ mx: mailsec.protonmail.ch
 max_age: 604800
 ```
 
-Which policy it returns depends on the host name, counted in labels (the dot-separated parts):
-
-| Request host | Labels | Variables used |
-| --- | --- | --- |
-| `mta-sts.example.com` | 3 | `APEX_*` |
-| `mta-sts.alias.example.com` | 4 or more | `SUBDOMAIN_*` |
-
-All alias subdomains share the one `SUBDOMAIN_*` policy.
+Which policy it returns depends on [`APEX_DOMAINS`](#apex_domains): a listed primary domain gets `APEX_*`, and a host below a listed domain gets `SUBDOMAIN_*`. One trailing dot on the request host is ignored; more than one returns `404`.
 
 Other responses:
 
@@ -42,30 +35,54 @@ Other responses:
 | --- | --- |
 | Any method other than `GET` or `HEAD` | `405` with `Allow: GET, HEAD` |
 | Any other path | `404` |
-| A host that does not start with `mta-sts.` or has fewer than three labels | `404` |
-| A required variable is missing or invalid | `500 Misconfigured MTA-STS policy` (only for the policy that needs it) |
+| A host that does not start with `mta-sts.` | `404` |
+| `APEX_DOMAINS` is missing, empty or invalid | `500 Misconfigured MTA-STS policy` (every policy request) |
+| A required policy variable is missing or invalid | `500 Misconfigured MTA-STS policy` (only for the policy that needs it) |
 
 ## Variables
 
-All six are required. Set them as plain-text variables on the Worker (**Settings > Variables and Secrets**). They are not secret.
+`APEX_DOMAINS` and the six `APEX_*` / `SUBDOMAIN_*` policy variables are required for a deployment that serves both kinds of host. Set them as plain-text variables on the Worker (**Settings > Variables and Secrets**). They are not secret.
 
 | Variable | Allowed values | Example |
 | --- | --- | --- |
-| `APEX_MX` | Comma-separated MX host names. Spaces and empty entries are ignored. A wildcard such as `*.example.net` is allowed by RFC 8461. | `mail.protonmail.ch,mailsec.protonmail.ch` |
+| [`APEX_DOMAINS`](#apex_domains) | Comma-separated primary domains. Entries are trimmed, empty entries are ignored, names are lower-cased, and one trailing dot is stripped. Each name must be a host name with at least two labels: letters, digits and hyphens, no leading or trailing hyphen in a label, labels at most 63 characters, total at most 253. Internationalized domains must be in A-label (`xn--`) form. No wildcards. | `example.com,example.co.uk` |
+| `APEX_MX` | Comma-separated MX patterns as in RFC 8461: a host name, optionally with `*.` as the entire left-most label. ASCII letters, digits and hyphens only, with the same length limits as `APEX_DOMAINS`. Spaces around entries and empty entries are ignored. One trailing dot is stripped; otherwise the entry is emitted as written, including case. Required unless the matching mode is `none`. | `mail.protonmail.ch,mailsec.protonmail.ch` |
 | `APEX_MODE` | `testing`, `enforce` or `none` (case-insensitive) | `enforce` |
-| `APEX_MAX_AGE` | Whole number of seconds from `1` to `31557600` inclusive. RFC 8461's maximum is `31557600` (about one year). | `604800` |
+| `APEX_MAX_AGE` | Whole number of seconds from `0` to `31557600` inclusive, at most 10 digits. RFC 8461 allows a non-negative integer with maximum `31557600` (about one year). | `604800` |
 | `SUBDOMAIN_MX` | Same as `APEX_MX` | `mx1.simplelogin.co,mx2.simplelogin.co` |
 | `SUBDOMAIN_MODE` | Same as `APEX_MODE` | `testing` |
 | `SUBDOMAIN_MAX_AGE` | Same as `APEX_MAX_AGE` | `86400` |
 
 The `mx` entries must match the host names in the domain's MX records, otherwise senders that enforce the policy will refuse your mail.
 
+## `APEX_DOMAINS`
+
+The Worker has two policies: `APEX_*` for a primary e-mail domain, and `SUBDOMAIN_*` for alias subdomains that use another mail provider. It has to know which policy a request host should get.
+
+A host name alone does not show where the primary domain starts. `example.com` and `example.co.uk` are both primary domains, but they have a different number of labels, and `alias.example.com` has as many labels as `example.co.uk`. Cloudflare does not tell the Worker which zone a request belongs to. The list is a variable, rather than the Public Suffix List, so there is no dependency to keep updated, and you already know your own domains.
+
+The Worker removes `mta-sts.` from the request host and compares the rest with the list. With `APEX_DOMAINS=example.com,example.co.uk`:
+
+| Request host | Result | Reason |
+| --- | --- | --- |
+| `mta-sts.example.com` | `APEX_*` | `example.com` is listed |
+| `mta-sts.example.co.uk` | `APEX_*` | `example.co.uk` is listed |
+| `mta-sts.alias.example.com` | `SUBDOMAIN_*` | below listed `example.com` |
+| `mta-sts.alias.example.co.uk` | `SUBDOMAIN_*` | below listed `example.co.uk` |
+| `mta-sts.example.net` | `404` | `example.net` is not listed, and is not below a listed domain |
+
+Enter one value if the Cloudflare account has one primary domain. If several primary domains share the same Worker, separate them with commas. Enter `example.com`, not `mta-sts.example.com`, `https://example.com` or `*.example.com`. Do not list alias subdomains: they are recognized automatically, and listing one gives it the `APEX_*` policy.
+
+All listed domains share the one `APEX_*` policy, so they must use the same mail provider. Otherwise use separate deployments.
+
+If every policy request returns `500`, `APEX_DOMAINS` may be missing or invalid. If an `mta-sts.` host returns `404`, its domain may be missing from the list.
+
 ## Setup
 
 These steps assume the domain's DNS is on Cloudflare.
 
 1. **Create the Worker.** Either deploy this repository with `npx wrangler deploy`, or connect it to a Worker named `mta-sts` with Workers Builds (see [Connecting this repository to an existing Worker](#connecting-this-repository-to-an-existing-worker)). The Worker name must be `mta-sts`, matching `wrangler.jsonc`.
-2. **Set the six variables** in the dashboard under **Workers & Pages > mta-sts > Settings > Variables and Secrets**. `keep_vars` in `wrangler.jsonc` keeps later deploys from deleting them.
+2. **Set the variables** in the dashboard under **Workers & Pages > mta-sts > Settings > Variables and Secrets**. Include `APEX_DOMAINS` and the six policy variables. `keep_vars` in `wrangler.jsonc` keeps later deploys from deleting them.
 3. **Attach each `mta-sts` host** under **Settings > Domains & Routes > Add**:
 	- *Custom domain* (simplest): add `mta-sts.example.com` and `mta-sts.alias.example.com`. Cloudflare creates the DNS record and certificate for you.
 	- *Route*: add a route such as `mta-sts.example.com/*` and make sure a proxied DNS record exists for that host.
@@ -92,6 +109,12 @@ These steps assume the domain's DNS is on Cloudflare.
 
 Start every domain with `mode: testing` and a short `max_age` (for example `86400`). In testing mode senders report problems but still deliver. If you also publish a TLS reporting record (`_smtp._tls`, RFC 8460) you receive those reports. When they are clean, switch to `enforce`, raise `max_age` (for example `604800`) and change the TXT `id`.
 
+## Upgrading from 1.x
+
+Set `APEX_DOMAINS` in the dashboard of every Cloudflare account **before** deploying 2.0.0. Otherwise every policy request returns `500`. Version 1.x ignores the variable, so setting it early is safe.
+
+See [`APEX_DOMAINS`](#apex_domains) for what to enter.
+
 ## Connecting this repository to an existing Worker
 
 If a Worker named `mta-sts` already runs, you can connect the repository without recreating it: **Workers & Pages > mta-sts > Settings > Builds > Connect**.
@@ -108,7 +131,7 @@ If a Worker named `mta-sts` already runs, you can connect the repository without
 
 ## Development
 
-Requires Node.js 20 or later.
+Requires Node.js 22.19.0 or later.
 
 ```sh
 npm ci
@@ -129,7 +152,6 @@ Indent with tabs (see `.editorconfig`).
 
 ## Limitations
 
-- Hosts are classified by counting labels, not with the Public Suffix List. Under a multi-label suffix such as `example.co.uk`, `mta-sts.example.co.uk` has four labels and gets the `SUBDOMAIN_*` policy.
 - There is one policy for the apex and one shared by all alias subdomains. Two alias subdomains with different providers need separate deployments.
 - The Worker does not set `X-Content-Type-Options` or other security headers itself. On Cloudflare, `nosniff` can come from the zone's HSTS setting (**SSL/TLS > Edge Certificates**).
 - The Worker only serves the policy file. The `_mta-sts` TXT record, MX records and TLS reporting are managed in DNS.
