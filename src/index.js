@@ -1,5 +1,10 @@
+// SPDX-License-Identifier: 0BSD
+
 const VALID_MODES = new Set(["enforce", "testing", "none"]);
+// RFC 8461 maximum, about one year.
 const MAX_MAX_AGE = 31557600;
+// One ASCII DNS label, 1 to 63 characters, no leading or trailing hyphen.
+// Internationalized names must be in xn-- form.
 const LABEL = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
 
 function isHostname(name, minLabels) {
@@ -18,6 +23,8 @@ function isBlank(raw) {
 	return raw == null || String(raw).trim() === "";
 }
 
+// null means missing or invalid. One bad entry rejects the whole list,
+// rather than silently serving a partial list.
 function readApexDomains(env) {
 	const raw = env.APEX_DOMAINS;
 	if (isBlank(raw)) {
@@ -46,12 +53,14 @@ function mxEntries(raw) {
 		.filter(Boolean);
 }
 
+// A wildcard is allowed only as the entire left-most label (RFC 8461).
 function mxEntryOk(entry) {
 	const value = stripOneTrailingDot(entry);
 	const domain = value.startsWith("*.") ? value.slice(2) : value;
 	return isHostname(domain, 1) && value.length <= 253;
 }
 
+// MX may be omitted only for mode none.
 function readMx(raw, required) {
 	const entries = mxEntries(raw);
 	if (entries.length === 0) {
@@ -129,6 +138,7 @@ function policyProblems(env, prefix) {
 	return problems;
 }
 
+// Names and reasons only. Never variable values, host, URL, headers or IP.
 function logConfigError(problems) {
 	const detail = problems.map((problem) => `${problem.name} ${problem.reason}`).join(", ");
 	console.error({
@@ -139,6 +149,7 @@ function logConfigError(problems) {
 	});
 }
 
+// One trailing dot is a valid absolute host name. More than one is not.
 function policyDomain(hostname) {
 	const host = hostname.toLowerCase();
 	if (host.endsWith("..")) {
@@ -152,6 +163,8 @@ function policyDomain(hostname) {
 	return domain === "" ? null : domain;
 }
 
+// Exact match is tested first, so a listed name always gets APEX_*.
+// Cloudflare does not tell the Worker which zone a request belongs to.
 function policyPrefix(domain, apexDomains) {
 	if (apexDomains.includes(domain)) {
 		return "APEX";
