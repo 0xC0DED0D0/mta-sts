@@ -121,12 +121,6 @@ These steps assume the domain's DNS is on Cloudflare.
 
 Start every domain with `mode: testing` and a short `max_age` (for example `86400`). In testing mode senders report problems but still deliver. If you also publish a TLS reporting record (`_smtp._tls`, RFC 8460) you receive those reports. When they are clean, switch to `enforce`, raise `max_age` (for example `604800`) and change the TXT `id`.
 
-## Upgrading from 1.x
-
-Set `APEX_DOMAINS` in the dashboard of every Cloudflare account **before** deploying 2.0.0. Otherwise every policy request returns `500`. Version 1.x ignores the variable, so setting it early is safe.
-
-See [`APEX_DOMAINS`](#apex_domains) for what to enter.
-
 ## Logs and traces
 
 `wrangler.jsonc` turns on Workers Logs, traces and Issues for all requests. Change the `observability` block if you want less logging; settings changed only in the dashboard are replaced at the next deploy.
@@ -154,6 +148,28 @@ In Workers Logs, filter with:
 | `event` equals `config_error` | this Worker's configuration errors |
 
 Cloudflare adds the request method, URL and Ray ID to the stored console line. Invocation logs, which are on in this repository, also contain request headers and related request metadata.
+
+## Web Analytics
+
+If Cloudflare Web Analytics (also called Real User Monitoring, RUM) uses automatic setup on the zone, `mta-sts` hosts can show up in its statistics.
+
+The Worker does not cause this and cannot prevent it in code. All of its own responses are plain text, and Cloudflare injects its script only into HTML. Cloudflare's own HTML pages on the same host, for example the `403` page from a WAF custom rule, can get the script, and those pages are sent without the Worker running. A visit counts only if a browser runs the script. Mail servers fetching the policy do not.
+
+The optional fix is a Configuration Rule on the zone (**Rules > Configuration Rules**) with this expression and the setting [Disable Real User Monitoring (RUM)](https://developers.cloudflare.com/rules/configuration-rules/settings/):
+
+```
+starts_with(http.host, "mta-sts.")
+```
+
+The rule covers every `mta-sts` host in that zone, including alias hosts such as `mta-sts.alias.example.com`. Repeat it in each zone. It does not change the policy or the analytics for the rest of the site.
+
+Configuration Rules are available on the Free plan. Web Analytics' own rules, which can exclude host names, are not: the limit on Free is 0. See [Web Analytics limits](https://developers.cloudflare.com/web-analytics/limits/).
+
+To check, request an HTML page on the host, such as a WAF block page. The command is meaningful only if the host returns HTML there, and it should print `0`:
+
+```sh
+curl -s -A "Mozilla/5.0" -H "Accept: text/html" https://mta-sts.example.com/ | grep -c cloudflareinsights
+```
 
 ## Development
 

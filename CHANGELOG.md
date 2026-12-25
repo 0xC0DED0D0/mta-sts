@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format is based on 
 
 Earlier iterations are numbered retroactively as drafts. They were never tagged.
 
+## [2.1.2] - 2026-12-25
+
+### Changed
+
+- README: the section "Upgrading from 1.x" was removed. The same information remains in the 2.0.0 changelog entry.
+- README: a Web Analytics section explains that automatic setup can count `mta-sts` hosts, and how to turn that off with a Configuration Rule.
+- `src/index.js` now starts with an SPDX license identifier and has short comments. There are no code changes.
+
+No action is needed when upgrading.
+
 ## [2.1.1] - 2026-12-23
 
 ### Changed
